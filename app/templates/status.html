@@ -89,12 +89,17 @@
   {% elif sh.unscored_active or sh.profile_changed %}
   <form method="post" action="/gate/backfill" class="actions" style="align-items: center;"
         onsubmit="return confirm('Backfill Jev scores? First, any job with Jev answers already cached under its current profile is scored for free. Then jobs in review/shortlist with no answers get a Jev call (about $0.00025 each).')">
-    <span>{{ sh.unscored_active }} jobs in review/shortlist have no Jev score{% if sh.profile_changed %};
-      {{ sh.profile_changed }} jobs have scores from an older profile version{% endif %}. Backfill also
-      refreshes scores left over from an older profile, and scores any other job whose Jev
-      answers are already cached under its current profile, for free.</span>
+    <span>Jobs in review/shortlist: {{ sh.unscored_active }} with no Jev score,
+      {{ sh.profile_changed }} with a score from an older profile version. Backfill asks Jev about
+      these (about $0.00025 each), and first scores any other job whose answers are already cached
+      under its current profile, for free.</span>
     <button class="subtle">Backfill now</button>
   </form>
+  {% endif %}
+  {% if sh.profile_changed_other and not sh.backfill.running %}
+  <p class="meta">{{ sh.profile_changed_other }} other jobs (skipped, decided, or dismissed as stale) still carry a
+    Jev score from an older profile version. Backfill leaves these alone unless answers are cached, since
+    they aren't in front of you; a skipped job gets a fresh score when it's re-scored with skipped jobs included.</p>
   {% endif %}
   {% if not sh.backfill.running and sh.backfill.finished_at %}
   <p class="meta">Backfill finished {{ sh.backfill.finished_at }}: {{ sh.backfill.from_cache }} scored

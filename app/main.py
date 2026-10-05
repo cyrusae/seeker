@@ -1053,13 +1053,18 @@ def _shadow_stats() -> dict:
     from . import gate
     # jobs scored before their applicant's latest profile version
     with db.connect() as conn:
+        # Split by whether backfill acts on them: it re-asks Jev only for jobs
+        # in review/shortlist; others refresh only from answers already cached.
         profile_changed = conn.execute(
-            "SELECT COUNT(*) n FROM jobs j JOIN (SELECT applicant_id, MAX(created_at) t "
+            "SELECT SUM(j.status IN ('pending_user_review','shortlisted')) active, "
+            "SUM(j.status NOT IN ('pending_user_review','shortlisted')) other "
+            "FROM jobs j JOIN (SELECT applicant_id, MAX(created_at) t "
             "FROM profiles GROUP BY applicant_id) p ON p.applicant_id=j.applicant_id "
             "JOIN gate_evals g ON g.job_id=j.id AND g.req_hash=j.gate_req "
-            "WHERE j.gate_score IS NOT NULL AND g.created_at < p.t").fetchone()["n"]
+            "WHERE j.gate_score IS NOT NULL AND g.created_at < p.t").fetchone()
     return {"mode": settings.gate_mode, "model": gate.active_model()["version"],
-            "profile_changed": profile_changed,
+            "profile_changed": profile_changed["active"] or 0,
+            "profile_changed_other": profile_changed["other"] or 0,
             "since": since, "evaluated_new": len(recent),
             "scored_new": sum(1 for j in recent if j["gate_score"] is not None),
             "agree": sum(c["agree"] for c in cmp), "compared": len(cmp), "moves": moves,
