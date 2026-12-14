@@ -1,0 +1,258 @@
+openapi: 3.0.3
+info:
+  title: Job Seeker Assistant State and Document API
+  description: OpenAPI interface for the Job Seeker agentic system to interact with Firestore and Google Drive/Docs.
+  version: 1.0.0
+servers:
+  - url: https://us-central1-project-c07ca7b8-2e84-438a-b05.cloudfunctions.net/job-seeker-bridge
+paths:
+  /applicants/{applicantId}:
+    get:
+      summary: Retrieve an applicant profile
+      operationId: getApplicantProfile
+      parameters:
+        - name: applicantId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Applicant profile details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApplicantProfile'
+        '404':
+          description: Applicant not found.
+
+    post:
+      summary: Update/merge fields in an applicant profile
+      operationId: updateApplicantProfile
+      parameters:
+        - name: applicantId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                profile:
+                  type: object
+                  description: Map of key-value pairs representing skills, goals, work history, etc.
+      responses:
+        '200':
+          description: Profile successfully updated.
+        '400':
+          description: Invalid updates.
+
+  /jobs/scraped:
+    post:
+      summary: Save a discovered job posting
+      operationId: saveFoundJob
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - applicantId
+                - url
+                - company
+                - title
+                - description
+              properties:
+                applicantId:
+                  type: string
+                url:
+                  type: string
+                company:
+                  type: string
+                title:
+                  type: string
+                description:
+                  type: string
+      responses:
+        '201':
+          description: Job successfully saved for evaluation.
+        '409':
+          description: Job URL already exists.
+
+  /jobs/pending-eval:
+    get:
+      summary: Get jobs waiting for suitability evaluation
+      operationId: getJobsForEvaluation
+      parameters:
+        - name: applicantId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of jobs pending evaluation.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Job'
+
+  /jobs/{jobId}/eval:
+    post:
+      summary: Save agent evaluation scoring and pitch
+      operationId: updateJobEvaluation
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - score
+                - suitabilityReason
+                - nutshellPitch
+              properties:
+                score:
+                  type: integer
+                  minimum: 0
+                  maximum: 100
+                suitabilityReason:
+                  type: string
+                nutshellPitch:
+                  type: string
+                concerns:
+                  type: string
+      responses:
+        '200':
+          description: Evaluation saved successfully.
+
+  /jobs/approved:
+    get:
+      summary: Get jobs approved by the user that need resume/cover letter drafts
+      operationId: getApprovedJobs
+      parameters:
+        - name: applicantId
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: List of approved jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  jobs:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Job'
+
+  /jobs/{jobId}/draft:
+    post:
+      summary: Create targeted Resume and Cover Letter Google Docs
+      operationId: createDraftDocuments
+      parameters:
+        - name: jobId
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - resumeContentHtml
+                - coverLetterContentHtml
+              properties:
+                resumeContentHtml:
+                  type: string
+                  description: HTML format of the tailored resume content
+                coverLetterContentHtml:
+                  type: string
+                  description: HTML format of the tailored cover letter content
+      responses:
+        '200':
+          description: Documents drafted and URLs saved.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  resumeDocUrl:
+                    type: string
+                  coverLetterDocUrl:
+                    type: string
+
+components:
+  schemas:
+    ApplicantProfile:
+      type: object
+      properties:
+        applicantId:
+          type: string
+        email:
+          type: string
+        name:
+          type: string
+        profile:
+          type: object
+        updatedAt:
+          type: string
+
+    Job:
+      type: object
+      properties:
+        jobId:
+          type: string
+        applicantId:
+          type: string
+        url:
+          type: string
+        company:
+          type: string
+        title:
+          type: string
+        description:
+          type: string
+        status:
+          type: string
+          enum: [pending_eval, pending_user_review, approved, rejected, draft_created]
+        evaluation:
+          type: object
+          properties:
+            score:
+              type: integer
+            suitabilityReason:
+              type: string
+            nutshellPitch:
+              type: string
+            concerns:
+              type: string
+        deliverables:
+          type: object
+          properties:
+            resumeDocUrl:
+              type: string
+            coverLetterDocUrl:
+              type: string

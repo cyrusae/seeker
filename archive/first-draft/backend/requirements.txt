@@ -1,0 +1,10 @@
+functions-framework==3.8.1
+firebase-admin==6.5.0
+google-auth==2.29.0
+google-auth-oauthlib==1.2.0
+google-api-python-client==2.128.0
+Flask==3.0.3
+protobuf==4.25.3
+google-cloud-dialogflow-cx>=1.8.0
+google-cloud-secret-manager>=2.19.0
+
