@@ -73,6 +73,10 @@ class Settings:
     # Random below-the-floor jobs surfaced per applicant per cycle, so your
     # decisions don't only ever cover jobs the scorer already liked.
     spot_checks_per_run: int = int(_env("SPOT_CHECKS_PER_RUN", "3"))
+    # An unanswered spot check goes back to "skipped" after this many days, so
+    # they don't pile up in the queue while nobody is reviewing. Unanswered
+    # says nothing either way, so this hides no signal. 0 = never expire.
+    spot_check_ttl_days: int = int(_env("SPOT_CHECK_TTL_DAYS", "7"))
     # Jobs scored at once in a batch eval. Each one is mostly waiting on the
     # model (DeepSeek ~7-14 s/call), so a few in parallel cut a run several-fold.
     # 1 = the old one-at-a-time behaviour.

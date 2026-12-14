@@ -23,7 +23,8 @@ sources (10 adapters — see Sources — or manual paste-or-URL)
         pending_eval → [score: ROLE_SCORE] → [escalate: ROLE_ESCALATE, if score ≥ threshold]
                      └→ (GATE_MODE=shadow) [Jev gate: typed judgments → gate_score]
         → pending_user_review → (you shortlist/reject in web UI)
-          (+ a few random 🎲 spot checks from auto-skipped jobs each cycle)
+          (+ a few random 🎲 spot checks from auto-skipped jobs each cycle;
+           unanswered ones return to skipped after SPOT_CHECK_TTL_DAYS)
         shortlisted → applied ✓ / archived (tracked, not LLM-generated)
         stale (dismissed from review as closed or too old; not a tuning signal)
 

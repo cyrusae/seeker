@@ -461,6 +461,27 @@ def pick_spot_checks(since: str) -> int:
     return picked
 
 
+def expire_spot_checks() -> int:
+    """Send unanswered spot checks older than SPOT_CHECK_TTL_DAYS back to
+    'skipped'. A few are picked every cycle whether or not anyone is reviewing,
+    so during a break they'd otherwise pile up (they were half of one queue).
+    An unanswered spot check is no label either way, so nothing is lost.
+    spot_check stays 1 so the job is never re-picked. Only jobs still below
+    the review bar expire: one that a re-score lifted over it is a real
+    candidate now. created_at is the pick date (picks come from this cycle's
+    ingest)."""
+    ttl = settings.spot_check_ttl_days
+    if ttl <= 0:
+        return 0
+    with db.connect() as conn:
+        cur = conn.execute(
+            "UPDATE jobs SET status='skipped' WHERE status='pending_user_review' "
+            "AND spot_check=1 AND COALESCE(score, 0) < ? "
+            "AND created_at < strftime('%Y-%m-%dT%H:%M:%S', 'now', ?)",
+            (settings.review_min_score, f"-{ttl} days"))
+        return cur.rowcount
+
+
 def prefilter_pending() -> int:
     """Sweep the whole pending_eval queue through the title keyword gate in one
     pass and mark the matches 'filtered' en masse — before any LLM call. Without
@@ -588,6 +609,7 @@ def run_full_cycle() -> dict:
             return {"ingested": added, "closed": closed, "stopped": True}
         RUN_STATUS["phase"] = "evaluating"
         RUN_STATUS["evaluated"] = evaluated = evaluate_pending()
+        expired = expire_spot_checks()
         spot = pick_spot_checks(RUN_STATUS["started_at"])
         RUN_STATUS["phase"] = "stopped" if _STOP.is_set() else "done"
         db.set_meta("last_cycle", db.now())
@@ -599,6 +621,8 @@ def run_full_cycle() -> dict:
             msg = f"{added} ingested · {evaluated} evaluated · {closed} closed"
             if spot:
                 msg += f" · {spot} spot checks"
+            if expired:
+                msg += f" · {expired} unanswered spot checks expired"
             from . import gatefit
             due = gatefit.nudge()
             if due:

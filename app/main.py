@@ -110,6 +110,7 @@ def _gate_nudge():
 
 
 templates.env.globals["gate_nudge"] = _gate_nudge
+templates.env.globals["spot_check_ttl_days"] = settings.spot_check_ttl_days
 
 
 def _gate_info(j) -> dict:

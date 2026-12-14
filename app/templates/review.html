@@ -150,7 +150,9 @@
   {% endif %}
   {% if j['spot_check'] %}
   <p class="meta" style="color: var(--warn);">🎲 Spot check: picked at random from jobs that
-    fell below the review bar. Your call (either way) tells the gate whether it's missing things.</p>
+    fell below the review bar. Your call (either way) tells the gate whether it's missing things.
+    {% if spot_check_ttl_days %}Not worth your time today? Leave it: unanswered spot checks go back to
+    skipped on their own after {{ spot_check_ttl_days }} days, and that isn't counted as a no.{% endif %}</p>
   {% endif %}
   <p class="pitch"><strong>Why:</strong> {{ j['pitch'] }}</p>
   <p class="concerns"><strong>Concerns:</strong> {{ j['concerns'] }}</p>
