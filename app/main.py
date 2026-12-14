@@ -4,6 +4,7 @@ import re
 import threading
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from urllib.parse import quote
 
 import json
 
@@ -13,7 +14,7 @@ from fastapi import BackgroundTasks, FastAPI, File, Form, Request, UploadFile
 from fastapi.responses import JSONResponse, PlainTextResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
 
-from . import compare, db, notify, pipeline, report
+from . import compare, db, notify, pipeline, report, setaside
 from .config import settings
 from .sources import manual
 
@@ -449,7 +450,7 @@ def submit(background: BackgroundTasks, applicant_id: str = Form(...),
 
 
 REEVAL_OK = {"pending_user_review", "rejected", "shortlisted", "error", "pending_eval",
-             "skipped", "filtered", "archived", "stale"}
+             "skipped", "filtered", "archived", "stale", "set_aside"}
 
 
 @app.get("/jobs")
@@ -539,7 +540,8 @@ def jobs_bulk(background: BackgroundTasks, action: str = Form(...),
             conn.execute(
                 f"""UPDATE jobs SET status='rejected', reviewed_at=? WHERE id IN ({marks})
                     AND status IN ('pending_extract','pending_eval','pending_user_review',
-                                   'skipped','shortlisted','error','filtered','archived','stale')""",
+                                   'skipped','shortlisted','error','filtered','archived','stale',
+                                   'set_aside')""",
                 [db.now(), *job_ids])
         elif action == "reevaluate":
             conn.execute(
@@ -547,7 +549,7 @@ def jobs_bulk(background: BackgroundTasks, action: str = Form(...),
                     pitch=NULL, concerns=NULL, scam_risk=NULL, eval_json=NULL, escalated=0
                     WHERE id IN ({marks}) AND status IN
                     ('pending_user_review','rejected','shortlisted','error','pending_eval',
-                     'skipped','filtered','archived','stale')""",
+                     'skipped','filtered','archived','stale','set_aside')""",
                 job_ids)
         elif action == "restore":
             # Undo a stale dismissal: you've checked and it's still open, so
@@ -559,6 +561,11 @@ def jobs_bulk(background: BackgroundTasks, action: str = Form(...),
                     closure_dismissed=1, last_seen_at=?
                     WHERE id IN ({marks}) AND status='stale'""",
                 [db.now(), *job_ids])
+            # Set-aside jobs weren't judged closed, so they just go back.
+            conn.execute(
+                f"""UPDATE jobs SET status='pending_user_review', reviewed_at=NULL,
+                    aside_batch=NULL WHERE id IN ({marks}) AND status='set_aside'""",
+                job_ids)
     if action == "reevaluate":
         pipeline.clear_stop()  # explicit re-evaluate overrides a prior stop
         background.add_task(pipeline.evaluate_pending)
@@ -646,6 +653,65 @@ def bulk_stale(job_ids: list[str] = Form([]), redirect: str = Form("/?view=stale
     with db.connect() as conn:
         _set_stale(conn, job_ids, "stale")
     return RedirectResponse(redirect, status_code=303)
+
+
+def _looks_stale(j) -> bool:
+    return _freshness(j) == "stale"
+
+
+@app.get("/clear")
+def clear_page(request: Request, msg: str = ""):
+    """Clear-out: pick review-queue jobs by filters (or by hand on Review),
+    preview exactly which ones match, then set them aside as one undoable
+    batch. Not a reject: set-aside jobs never feed profile tuning."""
+    f = setaside.parse_filters(request.query_params)
+    if not f["applicant"]:
+        f["applicant"] = request.cookies.get("applicant", "")
+    with db.connect() as conn:
+        names = _applicants(conn)
+        if not f["applicant"] and len(names) == 1:
+            f["applicant"] = names[0]
+        jobs = setaside.matching(conn, f, _looks_stale)
+        companies = setaside.company_counts(conn, f["applicant"]) if f["applicant"] else []
+        batches = setaside.recent_batches(conn, f["applicant"]) if f["applicant"] else []
+        queue = conn.execute("SELECT COUNT(*) n FROM jobs WHERE status='pending_user_review' "
+                             "AND applicant_id=?", (f["applicant"],)).fetchone()["n"]
+    stale = [j for j in jobs if _looks_stale(j)]
+    aside = [j for j in jobs if not _looks_stale(j)]
+    from datetime import date, timedelta
+    return templates.TemplateResponse(request, "clear.html", {
+        "f": f, "applicants": names, "aside": aside, "stale": stale, "queue": queue,
+        "companies": companies, "batches": batches, "msg": msg,
+        "has_criteria": setaside.has_criteria(f), "description": setaside.describe(f),
+        "tomorrow": (date.today() + timedelta(days=1)).isoformat(),
+        "stale_after_days": settings.stale_after_days,
+        "repost_gap_days": settings.repost_gap_days,
+    })
+
+
+@app.post("/clear/apply")
+def clear_apply(applicant: str = Form(...), job_ids: list[str] = Form([]),
+                description: str = Form("")):
+    with db.connect() as conn:
+        r = setaside.apply(conn, applicant, job_ids, description.strip() or "picked by hand",
+                           _looks_stale)
+    if not r["batch"]:
+        msg = "Nothing was cleared (those jobs had already left the review queue)."
+    else:
+        msg = f"Set aside {r['aside']}"
+        if r["stale"]:
+            msg += f" and dismissed {r['stale']} as stale"
+        msg += ". You can undo the whole batch from Review → Clear out."
+    return RedirectResponse(f"/?applicant={quote(applicant)}&msg={quote(msg)}", status_code=303)
+
+
+@app.post("/clear/undo/{batch_id}")
+def clear_undo(batch_id: str, applicant: str = Form("")):
+    with db.connect() as conn:
+        n = setaside.undo(conn, batch_id)
+    return RedirectResponse(f"/clear?applicant={quote(applicant)}&msg="
+                            f"{quote(f'Put {n} job(s) back in the review queue.')}",
+                            status_code=303)
 
 
 @app.post("/jobs/{job_id}/close")

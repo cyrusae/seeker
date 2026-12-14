@@ -165,7 +165,7 @@ def ingest_all() -> tuple[int, int]:
     I/O in one connection held the write lock for the entire fetch, so any
     concurrent writer (a web UI click, the liveness probe) blocked past the
     10s busy_timeout and died with "database is locked"."""
-    from . import dedupe
+    from . import dedupe, setaside
     from .sources import fetch_for_profile
     added = closed = 0
     with db.connect() as conn:
@@ -247,6 +247,11 @@ def ingest_all() -> tuple[int, int]:
             # still being advertised — refresh their last-seen stamp. (Scraper
             # adapters skip known keys before yielding, so for those the
             # liveness probe is what refreshes it.)
+            # Set-aside jobs relisted after a long silence come back to review;
+            # must run before touch_seen overwrites the gap it measures.
+            back = setaside.resurface(conn, applicant_id, relisted)
+            if back:
+                print(f"[seeker] {back} set-aside job(s) for {applicant_id} relisted; back in review")
             db.touch_seen(conn, applicant_id, relisted)
             closed += _sweep_closed(conn, applicant_id, scan)
     return added, closed

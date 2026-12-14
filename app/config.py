@@ -91,6 +91,10 @@ class Settings:
     # unseen for STALE_AFTER_DAYS or more, it moves to the stale view.
     recent_seen_days: int = int(_env("RECENT_SEEN_DAYS", "7"))
     stale_after_days: int = int(_env("STALE_AFTER_DAYS", "45"))
+    # A set-aside job comes back to review if a source lists it again after
+    # going this many days without listing it: a relisting, not the same ad
+    # still running (those are re-seen every night and never come back).
+    repost_gap_days: int = int(_env("REPOST_GAP_DAYS", "14"))
     monthly_budget_usd: float = float(_env("MONTHLY_BUDGET_USD", "10"))
     budget_fallback_to_local: bool = _env("BUDGET_FALLBACK_TO_LOCAL", "true").lower() == "true"
     pipeline_hour: int = int(_env("PIPELINE_HOUR", "2"))  # local time, daily

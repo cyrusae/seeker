@@ -19,7 +19,12 @@
   <a href="/jobs?status=filtered">{{ counts.get('filtered', 0) }} keyword-filtered</a> ·
   <a href="/applications?tab=shortlist">{{ counts.get('shortlisted', 0) }} shortlisted</a> ·
   <a href="/jobs?status=stale">{{ counts.get('stale', 0) }} dismissed as stale</a> ·
+  <a href="/jobs?status=set_aside">{{ counts.get('set_aside', 0) }} set aside</a> ·
   <a href="/usage">{{ counts.get('error', 0) }} errors</a></span>
+</p>
+<p class="actions" style="margin: 0 0 0.6rem;">
+  <a class="btn" href="/clear?applicant={{ selected }}"
+     title="set aside lots of jobs at once (by age, score, company, or hand-picked). Not a reject: nothing counts against them, and it can be undone.">🧹 Clear out the queue…</a>
 </p>
 <p class="meta">
   {% if view == 'stale' %}
@@ -109,6 +114,10 @@
 {% for j in jobs %}
 {% set s = j['score'] or 0 %}
 <div class="card">
+  {% if selected %}
+  <label class="pickbox" title="tick several, then use the bar at the bottom to set them all aside">
+    <input type="checkbox" form="pick-form" name="ids" value="{{ j['id'] }}" onchange="pickCount()"> select</label>
+  {% endif %}
   <span class="score {{ 'score-hi' if s >= 75 else 'score-mid' if s >= 55 else 'score-lo' }}">{{ s }}</span>
   {% set reasons = {'absent': 'no longer listed on its job board', '404': 'posting URL returns 404 (removed)', '410': 'posting URL returns 410 (removed)', 'expired-text': 'the posting page says it is closed/filled', 'manual': 'you marked this posting gone'} %}
   <h3>{{ j['title'] }} — {{ j['company'] or '?' }}
@@ -147,6 +156,10 @@
     “{{ j['similar_title'] or j['similar_to'] }}”
     (currently {{ (j['similar_status'] or '?').replace('_', ' ') }}) —
     possibly two openings, or the same job worded differently.</p>
+  {% endif %}
+  {% if j['resurfaced_at'] %}
+  <p class="meta" style="color: var(--warn);">↻ Listed again: you set this aside, and a source started
+    listing it again on {{ j['resurfaced_at'][:10] }} after it had gone quiet. It may be a fresh opening.</p>
   {% endif %}
   {% if j['spot_check'] %}
   <p class="meta" style="color: var(--warn);">🎲 Spot check: picked at random from jobs that
@@ -229,6 +242,33 @@
   <input type="hidden" name="redirect" value="/jobs">
   <button>Run pipeline now</button>
 </form>
+{% endif %}
+{% if selected %}
+<form id="pick-form" method="get" action="/clear">
+  <input type="hidden" name="applicant" value="{{ selected }}">
+</form>
+<div id="pick-bar" hidden>
+  <span id="pick-n"></span>
+  <button type="button" class="subtle" onclick="pickClear()">unselect all</button>
+  <button form="pick-form" class="approve">Set aside selected…</button>
+</div>
+<style>
+.pickbox { float: left; margin-right: 0.6rem; font-weight: 400; font-size: 0.8rem; opacity: 0.8; cursor: pointer; }
+#pick-bar { position: sticky; bottom: 0; display: flex; gap: 0.6rem; align-items: center;
+  justify-content: flex-end; padding: 0.6rem; border: 1px solid #8886; border-radius: 8px;
+  background: var(--card-bg); box-shadow: 0 -2px 8px #0003; }
+#pick-bar[hidden] { display: none; }
+</style>
+<script>
+function picked() { return [...document.querySelectorAll('input[form=pick-form][name=ids]:checked')]; }
+function pickCount() {
+  const n = picked().length;
+  document.getElementById('pick-bar').hidden = n === 0;
+  document.getElementById('pick-n').textContent = n + ' selected';
+}
+function pickClear() { picked().forEach(b => { b.checked = false; }); pickCount(); }
+pickCount();  // a back-navigation can restore ticked boxes
+</script>
 {% endif %}
 <script>
 function fetchDesc(el) {

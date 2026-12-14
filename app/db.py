@@ -31,6 +31,8 @@ CREATE TABLE IF NOT EXISTS jobs (
     -- | rejected | shortlisted | applied | error
     -- | archived (was shortlisted, then withdrawn by the user)
     -- | stale (dismissed from review as closed or too old; not a tuning signal)
+    -- | set_aside (cleared from review in bulk: nothing wrong with it, just not
+    --   now; not a tuning signal, comes back if the posting is relisted later)
     score INTEGER,
     pitch TEXT,
     concerns TEXT,
@@ -79,6 +81,19 @@ CREATE TABLE IF NOT EXISTS comparisons (
     summary TEXT NOT NULL,
     created_at TEXT NOT NULL,
     UNIQUE(job_a, job_b)
+);
+-- One row per bulk clear-out (Review → Clear out), so a whole batch can be
+-- undone. snapshot = {job_id: {closed_at, closed_reason, closure_dismissed}}
+-- as they were before, for an exact undo of the jobs that went to 'stale'.
+CREATE TABLE IF NOT EXISTS aside_batches (
+    id TEXT PRIMARY KEY,
+    applicant_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    description TEXT NOT NULL,
+    n_aside INTEGER NOT NULL,
+    n_stale INTEGER NOT NULL,
+    snapshot TEXT NOT NULL,
+    undone_at TEXT
 );
 CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
@@ -159,6 +174,11 @@ def init_db():
             # most recent sighting we can actually vouch for.
             conn.execute("ALTER TABLE jobs ADD COLUMN last_seen_at TEXT")
             conn.execute("UPDATE jobs SET last_seen_at = created_at")
+        if "aside_batch" not in cols:
+            # which clear-out batch moved this job out of review (for undo),
+            # and when a set-aside job came back because it was relisted
+            conn.execute("ALTER TABLE jobs ADD COLUMN aside_batch TEXT")
+            conn.execute("ALTER TABLE jobs ADD COLUMN resurfaced_at TEXT")
 
 
 # --- profiles ---------------------------------------------------------------

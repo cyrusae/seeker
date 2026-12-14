@@ -27,6 +27,8 @@ sources (10 adapters — see Sources — or manual paste-or-URL)
            unanswered ones return to skipped after SPOT_CHECK_TTL_DAYS)
         shortlisted → applied ✓ / archived (tracked, not LLM-generated)
         stale (dismissed from review as closed or too old; not a tuning signal)
+        set_aside (cleared in bulk: fine, just not now; not a tuning signal;
+                   back in review if relisted after REPOST_GAP_DAYS quiet)
 
 Alongside each cycle: closure detection (board-diff + out-of-band liveness
 probe, see below) flags active jobs that quietly disappeared or expired.
@@ -67,6 +69,14 @@ uv run uvicorn app.main:app --reload
   with probably-stale jobs (flagged closed, past a stated deadline, or unseen
   for `STALE_AFTER_DAYS`) in a separate view where you can dismiss them in
   bulk. Sort by best fit, newest or oldest.
+- **Clear out** (button on Review) — for "nothing wrong with these, I just
+  can't face them": after a break, or when the queue gets too long. Pick jobs
+  by hand (tick cards on Review) or by filter (not listed in N days / since a
+  date, first seen N days ago / before a date, score below N, company, looks
+  closed or old), preview, then clear them as one batch. Not a reject: they
+  go to `set_aside` (or `stale`, if they already look closed/old), never feed
+  tuning, come back on their own if relisted after going quiet, and each
+  batch can be undone from the same page.
 - **Jobs** — every job across every status, filterable, with bulk actions
   (re-evaluate, shortlist, dismiss selected) and per-job retry for anything
   that errored out mid-pipeline.

@@ -111,8 +111,8 @@ function probeNow(btn) {
       onclick="return confirm('Reject selected jobs? They stay in the record (so polling won\'t re-add them) and count as negative signal for profile tuning. Applied jobs are never touched.')">
       Reject selected</button>
     <button name="action" value="restore"
-      onclick="return confirm('Restore selected stale jobs to the review queue? Marks them as seen open today. Only affects jobs with status stale.')">
-      Restore stale to review</button>
+      onclick="return confirm('Restore selected stale or set-aside jobs to the review queue? Stale ones are marked as seen open today. Only affects jobs with status stale or set aside.')">
+      Restore stale / set aside to review</button>
     <button name="action" value="delete" class="reject"
       onclick="return confirm('Delete selected jobs PERMANENTLY? Polled jobs will be re-added (and re-evaluated, costing tokens) on the next ingest — use Reject for those instead.')">
       Delete selected</button>
@@ -143,7 +143,7 @@ function probeNow(btn) {
         {% if j['status'] in ('pending_user_review', 'shortlisted', 'skipped') %}
         <button form="f-apd-{{ j['id'] }}" class="subtle" title="applied outside the pipeline — no LLM call">applied ✓</button>
         {% endif %}
-        {% if j['status'] in ('pending_user_review','rejected','shortlisted','error','pending_eval','skipped','filtered','stale') %}
+        {% if j['status'] in ('pending_user_review','rejected','shortlisted','error','pending_eval','skipped','filtered','stale','set_aside') %}
         <button form="f-rev-{{ j['id'] }}" class="subtle">re-eval</button>
         {% endif %}
       </td>

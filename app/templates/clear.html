@@ -1,0 +1,157 @@
+{% extends "base.html" %}
+{% block content %}
+{% if msg %}<p class="msg">{{ msg }}</p>{% endif %}
+{% set who = f.applicant %}
+<p class="meta"><a href="/?applicant={{ who }}">← back to review</a></p>
+<h2 style="margin-top: 0;">Clear out the review queue</h2>
+<p>For postings that are fine but that you can't face right now: after a break, or when the
+  queue has just gotten too long. This is <strong>not a reject</strong>. Jobs you set aside:</p>
+<ul style="margin-top: 0;">
+  <li>leave Review, and never count as a "no" when the profile or the gate gets tuned;</li>
+  <li>come back to Review on their own if the posting is listed again after going quiet for
+    {{ repost_gap_days }}+ days, marked <em>↻ listed again</em>;</li>
+  <li>can all be put back at once with <em>Undo</em> at the bottom of this page.</li>
+</ul>
+
+<form method="get" action="/clear" style="max-width: 16rem;">
+  <label>Whose queue:
+    <select name="applicant" onchange="this.form.submit()">
+      {% if not who %}<option value="">pick one…</option>{% endif %}
+      {% for a in applicants %}
+      <option value="{{ a }}" {% if a == who %}selected{% endif %}>{{ a }}</option>
+      {% endfor %}
+    </select>
+  </label>
+</form>
+
+{% if who %}
+<p class="meta">{{ queue }} jobs in {{ who }}'s review queue. Quick picks:</p>
+<div class="actions" style="margin-top: 0;">
+  <a class="btn" href="/clear?applicant={{ who }}&first_before={{ tomorrow }}"
+     title="every job in the queue right now; new jobs keep arriving as usual">Taking a break: everything in the queue now</a>
+  <a class="btn" href="/clear?applicant={{ who }}&stale_only=1"
+     title="flagged closed, past a stated deadline, or not listed in {{ stale_after_days }}+ days">Only ones that look closed or old</a>
+  <a class="btn" href="/clear?applicant={{ who }}&unseen_days=14">Not listed in 2+ weeks</a>
+  <a class="btn" href="/clear?applicant={{ who }}&first_days=30">First seen over a month ago</a>
+</div>
+
+<details {% if has_criteria and 'ids' not in f %}open{% endif %} style="margin: 1rem 0;">
+  <summary style="cursor: pointer; font-weight: 600;">Or choose your own filters…</summary>
+  <form method="get" action="/clear" class="filters">
+    <input type="hidden" name="applicant" value="{{ who }}">
+    {% for i in f.get('ids', []) %}<input type="hidden" name="ids" value="{{ i }}">{% endfor %}
+    <p class="meta">A job has to match <strong>every</strong> filter you fill in. Leave a box empty to ignore it.</p>
+    <div class="frow">Not listed by any source for
+      <input type="number" min="0" name="unseen_days" value="{{ f.get('unseen_days', '') }}"> days or more,
+      or not since <input type="date" name="unseen_before" value="{{ f.get('unseen_before', '') }}"></div>
+    <div class="frow">First seen
+      <input type="number" min="0" name="first_days" value="{{ f.get('first_days', '') }}"> days ago or more,
+      or before <input type="date" name="first_before" value="{{ f.get('first_before', '') }}">
+      <span class="meta">(the date we first saw it, the closest thing to a posting date)</span></div>
+    <div class="frow">Score below <input type="number" min="0" max="100" name="score_below"
+      value="{{ f.get('score_below', '') }}"> <span class="meta">(the number in the corner of each card)</span></div>
+    <div class="frow"><label style="font-weight: 400;"><input type="checkbox" name="stale_only" value="1"
+      {% if f.get('stale_only') %}checked{% endif %}> only jobs that look closed or old</label></div>
+    {% if companies %}
+    <div class="frow">Only at these companies <span class="meta">(none ticked = any company)</span>:
+      <div class="companies">
+        {% for c, n in companies %}
+        <label style="font-weight: 400;"><input type="checkbox" name="company" value="{{ c }}"
+          {% if c in f.get('company', []) %}checked{% endif %}> {{ c or '(unknown)' }} <span class="meta">({{ n }})</span></label>
+        {% endfor %}
+      </div>
+    </div>
+    {% endif %}
+    <button>Show matches</button>
+    <a href="/clear?applicant={{ who }}" class="meta" style="margin-left: 0.6rem;">clear filters</a>
+  </form>
+</details>
+
+{% if has_criteria %}
+{% set total = aside | length + stale | length %}
+<h3>{{ total }} of {{ queue }} match: <span style="font-weight: 400;">{{ description }}</span></h3>
+{% if total %}
+<form method="post" action="/clear/apply" id="apply" onsubmit="return confirmApply()">
+  <input type="hidden" name="applicant" value="{{ who }}">
+  <input type="hidden" name="description" value="{{ description }}">
+  <p class="meta">Untick anything you want to keep in Review.
+    <a href="#" onclick="tickAll(true); return false;">tick all</a> ·
+    <a href="#" onclick="tickAll(false); return false;">untick all</a></p>
+  {% for label, note, rows in [
+      ('Set aside', 'Fine postings, just not now. They come back if relisted after going quiet.', aside),
+      ('Dismiss as stale', 'These already look closed or old (flagged closed, past a deadline, or not listed in ' ~ stale_after_days ~ '+ days), so they go where the "probably stale" view would put them.', stale)] %}
+  {% if rows %}
+  <h4 style="margin: 0.8rem 0 0.1rem;">{{ label }} ({{ rows | length }})</h4>
+  <p class="meta" style="margin-top: 0;">{{ note }}</p>
+  <div class="pick-list">
+    {% for j in rows %}
+    {% set first = j['created_at'] | days_ago %}{% set last = (j['last_seen_at'] or j['created_at']) | days_ago %}
+    <label class="pick"><input type="checkbox" name="job_ids" value="{{ j['id'] }}" checked onchange="recount()">
+      <span class="pscore">{{ j['score'] if j['score'] is not none else '–' }}</span>
+      <span>{{ j['title'] }} — {{ j['company'] or '?' }}
+        <span class="meta">· first seen {{ first }}d ago{% if last != first %}, last listed {{ last }}d ago{% endif %}{% if j['spot_check'] %} · 🎲{% endif %}</span></span>
+    </label>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endfor %}
+  <p style="margin-top: 1rem;"><button class="approve" id="apply-btn">Clear out {{ total }} jobs</button></p>
+</form>
+<script>
+function boxes() { return [...document.querySelectorAll('#apply input[name=job_ids]')]; }
+function recount() {
+  const n = boxes().filter(b => b.checked).length;
+  const btn = document.getElementById('apply-btn');
+  btn.textContent = 'Clear out ' + n + ' job' + (n === 1 ? '' : 's');
+  btn.disabled = n === 0;
+}
+function tickAll(on) { boxes().forEach(b => { b.checked = on; }); recount(); }
+function confirmApply() {
+  const n = boxes().filter(b => b.checked).length;
+  return confirm('Clear ' + n + ' job(s) out of {{ who }}\'s review queue?\n\n' +
+    'Not a reject: nothing is counted against the posting. You can undo the whole batch from this page.');
+}
+</script>
+{% else %}
+<p>Nothing in the queue matches all of those. Try loosening a filter.</p>
+{% endif %}
+{% endif %}
+
+{% if batches %}
+<h3 style="margin-top: 2rem;">Recent clear-outs</h3>
+<table>
+  <tr><th>when</th><th>what</th><th>cleared</th><th>still out</th><th></th></tr>
+  {% for b in batches %}
+  <tr>
+    <td>{{ b['created_at'][:10] }}</td>
+    <td>{{ b['description'] }}</td>
+    <td>{{ b['n_aside'] }} set aside{% if b['n_stale'] %}, {{ b['n_stale'] }} stale{% endif %}</td>
+    <td>{{ b['still_out'] }}</td>
+    <td>{% if b['undone_at'] %}<span class="meta">undone {{ b['undone_at'][:10] }}</span>
+        {% elif b['still_out'] %}
+        <form method="post" action="/clear/undo/{{ b['id'] }}"
+              onsubmit="return confirm('Put the {{ b['still_out'] }} job(s) from this batch back in the review queue?')">
+          <input type="hidden" name="applicant" value="{{ who }}">
+          <button class="subtle">Undo</button>
+        </form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table>
+<p class="meta">“Still out” leaves out jobs that have since come back on their own (relisted) or been restored one at a time.</p>
+{% endif %}
+{% endif %}
+
+<style>
+.filters { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+.filters input[type=number] { width: 5rem; padding: 0.35rem; border-radius: 6px; border: 1px solid #8886; }
+.filters input[type=date] { padding: 0.3rem; border-radius: 6px; border: 1px solid #8886; }
+.companies { max-height: 14rem; overflow-y: auto; border: 1px solid #8884; border-radius: 6px;
+             padding: 0.4rem 0.6rem; margin-top: 0.3rem; display: grid;
+             grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); }
+.pick-list { border: 1px solid #8884; border-radius: 6px; max-height: 28rem; overflow-y: auto; }
+.pick { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.6rem;
+        border-bottom: 1px solid #8882; font-weight: 400; cursor: pointer; }
+.pick:last-child { border-bottom: none; }
+.pscore { font-weight: 700; min-width: 2rem; text-align: right; }
+</style>
+{% endblock %}
